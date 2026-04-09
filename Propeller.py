@@ -30,7 +30,7 @@ class Propeller():
     
     def merge_parts(self):
         self.part = self.blade1.union(self.blade2).union(self.hub.part)
-        # show_object(self.part)
+        #show_object(self.part)
         return self.part
 
     def cleanup(self):
@@ -59,4 +59,5 @@ class Propeller():
 
 
     def show(self):
-        show_object(self.part)
+        #show_object(self.part)
+        pass

@@ -6,7 +6,9 @@ from APC_Reader import APC_Reader
 from Hub import Hub
 from Propeller import Propeller
 
-from ocp_vscode import show_object
+from ocp_vscode import set_port, show_object
+set_port(3939)
+
 from datetime import datetime
 import cadquery as cq
 import matplotlib
@@ -23,12 +25,12 @@ hub_geometry_types = { ## valid for 9-11" propellers #todo find parameterization
                 "C-PERF": [1/2, 5/16, 0.56],
                 }
 
-interpolation_points = 100 ## Number of Points to define each, the lower and upper side of the airfoil. Total number of points per airfoil is 2*interpolation_points
+interpolation_points = 200 ## Number of Points to define each, the lower and upper side of the airfoil. Total number of points per airfoil is 2*interpolation_points
 ### this markably impacts filesize and to an extend processing speed. Quality (especially around leading edge) decreases at around 20 points
 ### Lofts are automatically splining to points, so the general shape is preserved even with fewer points, however then the shape begins to deviate from the with more points. If super low filesize is crucial, this can be reduced to 5-10 points
 counterclockwise_rotation = True  ## if false, propeller is mirrored
 linear_interpolation = False  ## Set to true for testing and faster processing. Products are not linearly interpolated
-rotation_axis_is_X = True ## Default Axis of rotation is around Z. If true, propeller is rotated such that axis of rotation is around X
+rotation_axis_is_X = False ## Default Axis of rotation is around Z. If true, propeller is rotated such that axis of rotation is around X
 ########################################################################################################################
 # READ ME
 # This script generates a propeller.step from an APC propeller geometry file as found here: https://www.apcprop.com/technical-information/file-downloads/.
@@ -46,12 +48,13 @@ rotation_axis_is_X = True ## Default Axis of rotation is around Z. If true, prop
 # Run the script.
 # ########################################################################################################################
 ### CHANGE FILENAME HERE
-filename = os.getcwd() + r"\APC Propeller Geometry Data\8X8E-PERF.PE0"
+filename = os.getcwd() + r"\APC Propeller Geometry Data\10X7E-PERF.PE0"
 ### SET HUB GEOMETRY HERE (or leave as is to infer from propeller name)
-infer_hub_geometry = True  # If true, hub geometry is inferred from the propeller name and overwrites the following values. If False, hub geometry has to be defined manually below
-outer_radius = 0.8 / 2  # Hub Diameter [in] / 2
-inner_radius = 0.25 / 2  # Shaft Diameter [in] / 2
-thickness = 0.4  # Hub Thickness [in]
+infer_hub_geometry = False  # If true, hub geometry is inferred from the propeller name and overwrites the following values. If False, hub geometry has to be defined manually below
+outer_radius = 1.1 / 2  # Hub Diameter [in] / 2
+#inner_radius = 0.25 / 2  # Shaft Diameter [in] / 2
+inner_radius = 0  # Shaft Diameter [in] / 2
+thickness = 0.55  # Hub Thickness [in]
 ########################################################################################################################
 
 propeller_name = os.path.basename(filename).split(".")[0]
@@ -63,7 +66,7 @@ if infer_hub_geometry:
     outer_radius, inner_radius, thickness = hub_geometry_types[hubtype]
 hub = Hub(interpolation_points*2-1, outer_radius, inner_radius, thickness)
 hub.create_hub_outline()
-show_object(hub.part)
+#show_object(hub.part)
 print("### Hub created ###")
 
 apcreader = APC_Reader(filename)
@@ -81,7 +84,7 @@ E63_correction = 1
 blade = Blade(apcreader, hub, interpolation_points, linear_interpolation=linear_interpolation,
               thickness_variation=thickness_variation_blade1, section_adaptation=section_adaptation, E63_correction=E63_correction)
 s = blade.create_blade(export=False)
-show_object(s)
+#show_object(s)
 
 ### Create Blade2
 if max_mm == 0 and min_mm == 0:
@@ -90,12 +93,12 @@ else:
     blade2 = Blade(apcreader, hub, interpolation_points, linear_interpolation=linear_interpolation,
                    thickness_variation=thickness_variation_blade2, section_adaptation=section_adaptation)
     s2 = blade2.create_blade(export=False)
-    show_object(s2)
+    #show_object(s2)
 
     #calculate volume of propeller
     v1 = blade.blade_solid.val().Volume()
     v2 = blade2.blade_solid.val().Volume()
-    print(v1, v2, v1/v2)
+    # print(v1, v2, v1/v2)
 
 ### Create Propeller
 propeller = Propeller(blade.blade_solid, hub, Blade2=blade2.blade_solid, linear_interpolation=linear_interpolation,
@@ -104,7 +107,7 @@ propeller = Propeller(blade.blade_solid, hub, Blade2=blade2.blade_solid, linear_
 propeller.cleanup()
 
 if isinstance(propeller.part, cq.Workplane):
-    propeller.part.objects[0] = propeller.part.objects[0].scale(25.4)  # Convert from inches to mm
+    propeller.part.objects[0] = propeller.part.objects[0].scale(25.4).scale(1/1000)  # Convert from inches to m
 else:
     propeller.part = propeller.part.scale(25.4)
 
@@ -112,15 +115,59 @@ if rotation_axis_is_X:
     propeller.part = propeller.part.rotate((0,0,0), (0,1,0), 90)
 
 
-propeller.part.objects[0].exportStep(os.getcwd() + f"\\Generated Propeller Exports\\{propeller_name}.step")
+# propeller.part.objects[0].exportStep(f"{propeller_name}_hubz-11.step")
 # propeller.part.val().exportStep(f"{propeller_name}_val.step", precision_mode=1, write_pcurves=False)
 # # cq.exporters.export(propeller.part.objects[0], f"{propeller_name}_cq_export.step", opt={'precision_mode': 2, 'write_pcurves': False})
-propeller.part.objects[0].exportStl(f"{propeller_name}_hubz-11.stl") #, precision_mode=-1, write_pcurves=False)
+propeller.part.objects[0].exportStl(f"{propeller_name}_hubz-11.stl", tolerance=0.0002) #, precision_mode=-1, write_pcurves=False)
 
 print("### Propeller exported ###")
 
+# --- Extract airfoil section points in 3D ---
+section_points_3d = blade.get_airfoil_section_points_3d()
+
+print("Number of airfoil sections:", len(section_points_3d))
+for i, pts in enumerate(section_points_3d):
+    print(f"Section {i}: {pts.shape[0]} points")
+
+# --- Export metadata ---
+meta_rows = []
+point_rows = []
+
+for i, pts in enumerate(section_points_3d):
+    meta_rows.append([
+        i,
+        blade.radial_position[i],
+        blade.chord_length[i],
+        blade.twist_angle[i],
+        len(pts)
+    ])
+
+    for j, (x, y, z) in enumerate(pts):
+        point_rows.append([i, j, x, y, z])
+
+df_meta = pd.DataFrame(meta_rows, columns=[
+    "section_id", "radial_position", "chord_length", "twist_angle", "n_points_raw"
+])
+
+df_points = pd.DataFrame(point_rows, columns=[
+    "section_id", "point_id", "x", "y", "z"
+])
+
+df_meta.to_csv("blade_sections_metadata.csv", index=False)
+df_points.to_csv("blade_section_points.csv", index=False)
+
+print("Saved blade_sections_metadata.csv")
+print("Saved blade_section_points.csv")
+
+# --- Sample about 10,000 blade surface points ---
+sampled_pts = blade.sample_blade_surface_points(target_points=10000)
+df_sampled = pd.DataFrame(sampled_pts, columns=["x", "y", "z"])
+df_sampled.to_csv("blade_surface_sampled_10000.csv", index=False)
+
+print("Saved blade_surface_sampled_10000.csv")
+print("Number of sampled surface points:", len(df_sampled))
 # propeller.part = propeller.part.rotate((0,0,0), (1,0,0), 1)
-show_object(propeller.part) # requires ocp_Viewer (Visual Studio Code only)
+#show_object(propeller.part) # requires ocp_Viewer (Visual Studio Code only)
 #
 # from sklearn.cluster import DBSCAN
 # ## compare with point cloud

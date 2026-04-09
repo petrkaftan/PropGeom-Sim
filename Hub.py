@@ -5,7 +5,7 @@ class Hub():
         self.outer_radius = outer_radius
         self.inner_radius = inner_radius
         self.thickness = thickness
-        self.z_offset = -1.1 /25.4
+        self.z_offset = -0.5 /25.4
         self.y_offset = 0
         x_offset_ellipse = 0 #outer_radius*0.2
         z_offset_ellipse = -thickness*0.12

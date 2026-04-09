@@ -111,7 +111,7 @@ class Blade():
         self.hub_wires = []
         for x_dist in np.linspace(self.hub_ellipses_revert_distance, 0, 4):
             el = cq.Edge.makeSpline([cq.Vector(p) for p in zip(self.hub.ellipse_cord_X + x_dist, self.hub.ellipse_cord_Y, self.hub.ellipse_cord_Z)])
-            # show_object(el)
+            #show_object(el)
             self.hub_ellipses.append(el)
             self.hub_wires.append(cq.Wire.assembleEdges([el]))
 
@@ -125,7 +125,7 @@ class Blade():
             self.X, self.Y, self.Z = np.matmul(self.airfoil_matrix, self.inverse_coordinate_rotation_matrix).T
 
             spline_edge = cq.Edge.makeSpline([cq.Vector(p) for p in zip(self.X, self.Y, self.Z)])
-            # show_object(spline_edge)
+            #show_object(spline_edge)
             self.spline_wire_list.append(cq.Wire.assembleEdges([spline_edge]))
 
         self.blade_solid = cq.Workplane().add(self.spline_wire_list).toPending().loft(ruled =self.linear_interpolation)
@@ -136,8 +136,9 @@ class Blade():
             cq.exporters.export(self.blade_solid, 'blade.step')
 
         if show:
-            show_object(self.blade_solid)
+            #show_object(self.blade_solid)
             pass
+            
 
         return self.blade_solid
 
@@ -175,7 +176,7 @@ class Blade():
     def show_blade(self):
         if self.blade_solid is None:
             self.create_blade()
-        show_object(self.blade_solid)
+        #show_object(self.blade_solid)
 
     def APC_comparisons(self):
         transition_start = np.where(self.APCReader.transition.to_numpy() != 0)[0][0]
@@ -291,7 +292,79 @@ class Blade():
         area_error_before_transition = np.mean(area_error[:int((transition_start+transition_mid)/2)])
         return area_error_before_transition, area_error_after_transition
 
+    def get_airfoil_section_points_3d(self):
+        """
+        Returns a list of arrays.
+        Each entry corresponds to one airfoil section and has shape (n_points, 3).
+        """
+        section_points_3d = []
 
+        for i, rad_pos in enumerate(self.radial_position):
+            section = self.airfoil_sections[i]
+
+            airfoil_matrix = np.column_stack([
+                section.X,
+                section.Y,
+                -rad_pos * np.ones(len(section.X))
+            ])
+
+            xyz = airfoil_matrix @ self.inverse_coordinate_rotation_matrix
+            section_points_3d.append(xyz)
+
+        return section_points_3d
+
+
+    def sample_blade_surface_points(self, target_points=10000):
+        """
+        Samples approximately uniformly on the blade surface based on airfoil sections.
+        """
+        section_points_3d = self.get_airfoil_section_points_3d()
+        n_sections = len(section_points_3d)
+
+        if n_sections < 2:
+            raise ValueError("Need at least 2 airfoil sections to sample blade surface.")
+
+        n_span = max(2, int(np.sqrt(target_points)))
+        n_curve = max(20, int(target_points / n_span))
+
+        def resample_closed_curve(points, n_samples):
+            pts = np.asarray(points)
+
+            pts_closed = np.vstack([pts, pts[0]])
+            seg_lengths = np.linalg.norm(np.diff(pts_closed, axis=0), axis=1)
+            s = np.concatenate([[0], np.cumsum(seg_lengths)])
+            total_length = s[-1]
+
+            s_new = np.linspace(0, total_length, n_samples, endpoint=False)
+
+            x = np.interp(s_new, s, pts_closed[:, 0])
+            y = np.interp(s_new, s, pts_closed[:, 1])
+            z = np.interp(s_new, s, pts_closed[:, 2])
+
+            return np.column_stack([x, y, z])
+
+        resampled_sections = [
+            resample_closed_curve(pts, n_curve) for pts in section_points_3d
+        ]
+
+        sampled = []
+        span_ts = np.linspace(0.0, 1.0, n_span, endpoint=False)
+
+        for i in range(n_sections - 1):
+            A = resampled_sections[i]
+            B = resampled_sections[i + 1]
+
+            for t in span_ts:
+                P = (1 - t) * A + t * B
+                sampled.append(P)
+
+        sampled = np.vstack(sampled)
+
+        if len(sampled) > target_points:
+            idx = np.linspace(0, len(sampled) - 1, target_points).astype(int)
+            sampled = sampled[idx]
+
+        return sampled
 
 
 if __name__ == "__main__":
